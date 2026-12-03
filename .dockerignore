@@ -8,5 +8,4 @@ secrets
 backups
 server/.dev-db
 server/.dev-credentials
-.claude
 *.log
