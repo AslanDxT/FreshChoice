@@ -1,0 +1,94 @@
+# Fresh Choice production stack.
+#   - db:          PostgreSQL 17, reachable only on the internal network (no published port)
+#   - app:         API + PWA, reachable only on the internal network
+#   - cloudflared: outbound-only Cloudflare Tunnel; the only way in from the internet
+#   - backup:      nightly pg_dump with rotation
+# No port is published to the host, so nothing is exposed even if the server firewall is open.
+
+name: fresh-choice
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-freshchoice}
+      POSTGRES_USER: ${POSTGRES_USER:-freshchoice}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      TZ: UTC
+    secrets: [postgres_password]
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  app:
+    image: fresh-choice:${APP_VERSION:-latest}
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      # The connection string is read from a Docker secret file, not the environment.
+      DATABASE_URL_FILE: /run/secrets/database_url
+    secrets: [database_url]
+    networks: [internal]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging: *logging
+
+  cloudflared:
+    # Pin to a specific release after first install (see docs/DEPLOYMENT.md).
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      app: { condition: service_healthy }
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    networks: [internal]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-freshchoice}
+      PGUSER: ${POSTGRES_USER:-freshchoice}
+      PGPASSFILE: /tmp/.pgpass
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    secrets: [postgres_password]
+    volumes:
+      - ./backups:/backups
+      - ./deploy/backup.sh:/usr/local/bin/backup.sh:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/backup.sh", "--loop"]
+    networks: [internal]
+    logging: *logging
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  db-data:
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password.txt
+  database_url:
+    file: ./secrets/database_url.txt

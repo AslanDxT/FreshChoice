@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.log
+.env
+.env.*
+!.env.example
+server/.dev-db/
+coverage/
+.DS_Store
+backups/
+server/.dev-credentials
+secrets/

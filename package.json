@@ -1,0 +1,26 @@
+{
+  "name": "fresh-choice",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Fresh Choice workforce scheduling PWA",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev:db": "npm run dev:db -w server",
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build -w web && npm run build -w server",
+    "test": "npm run test -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "audit:deps": "npm audit --omit=dev"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "allowScripts": {
+    "@embedded-postgres/windows-x64@17.12.0-beta.19": true,
+    "esbuild@0.28.2": true
+  }
+}
